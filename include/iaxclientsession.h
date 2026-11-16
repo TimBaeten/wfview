@@ -108,6 +108,11 @@ public:
     explicit IaxClientSession(QObject *parent = nullptr);
 
     bool isActive() const;
+    // Direct server mode: the account that authenticated the current call (empty if none).
+    QString directCallUsername() const
+    {
+        return (purpose == SessionPurpose::DirectServer && activeCallConnected) ? username : QString();
+    }
     void listenForDirectCalls(quint16 port, std::function<QStringList(const QString&)> passwordLookup);
 
 public slots:
@@ -159,6 +164,9 @@ private:
     void markConnectedCall();
     void clearActiveCallState();
     bool isCallFrame(const iax::Frame &frame) const;
+    bool isActivePeer(const QHostAddress &sender, quint16 senderPort) const;
+    // Direct server only: drop the current caller so a new one may connect.
+    void releaseDirectPeer();
     int acknowledgePendingFrames(quint16 sourceCall, quint8 incomingSeq);
     quint32 pendingFrameKey(quint16 sourceCall, quint8 outgoingSeq) const;
 
@@ -204,6 +212,10 @@ private:
     quint8 outgoingSeq = 0;
     quint8 incomingSeq = 0;
     QDateTime startedAt;
+    // Last time a frame arrived from remoteAddress:remotePort. In direct server mode a
+    // connected caller that stays silent longer than directPeerTimeoutMs can be replaced.
+    QDateTime lastPeerFrameAt;
+    static constexpr int directPeerTimeoutMs = 30000;
     QMap<quint32, PendingFrame> pendingFrames;
     IaxStats stats;
     quint8 expectedIncomingSeq = 0;

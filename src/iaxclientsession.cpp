@@ -399,8 +399,19 @@ void IaxClientSession::readPendingDatagrams()
             continue;
         }
 
+        const bool fromActivePeer = isActivePeer(sender, senderPort);
+
         if (frame.kind == iax::FrameKind::Mini) {
             stats.miniFramesRx++;
+            // Mini frames carry no authentication of their own. Only accept them on a
+            // connected call, from the peer that call was set up with, using that peer's
+            // call number. Anything else could be a spoofed datagram aimed at the radio.
+            if (!activeCallConnected || !fromActivePeer || destCall == 0 ||
+                frame.sourceCall != destCall) {
+                stats.invalidIaxFrames++;
+                continue;
+            }
+            lastPeerFrameAt = QDateTime::currentDateTimeUtc();
             QByteArray decoded;
             if (decodeApplicationPayload(frame.payload, &decoded)) {
                 stats.textFramesRx++;
@@ -410,6 +421,71 @@ void IaxClientSession::readPendingDatagrams()
         }
 
         stats.fullFramesRx++;
+
+        if (purpose == SessionPurpose::DirectServer && !fromActivePeer) {
+            // While a call is live (or being authenticated) the direct listener belongs to
+            // that peer. Frames from anyone else must not touch call state or redirect our
+            // replies. A new caller may take over only once the current peer has gone quiet.
+            const bool isNew = frame.type == iax::FrameType::Iax &&
+                               frame.subclass == quint8(iax::IaxSubclass::New);
+            const bool isPoke = frame.type == iax::FrameType::Iax &&
+                                frame.subclass == quint8(iax::IaxSubclass::Poke) &&
+                                frame.destCall == 0;
+            if (isPoke) {
+                // Stateless reachability check: answer the sender without adopting it.
+                iax::Frame reply;
+                reply.sourceCall = nextSourceCall();
+                reply.destCall = frame.sourceCall;
+                reply.timestamp = frame.timestamp;
+                reply.outgoingSeq = 0;
+                reply.incomingSeq = quint8(frame.outgoingSeq + 1);
+                reply.type = iax::FrameType::Iax;
+                reply.subclass = quint8(iax::IaxSubclass::Pong);
+                socket.writeDatagram(iax::encodeFullFrame(reply), sender, senderPort);
+                stats.fullFramesTx++;
+                continue;
+            }
+            const bool peerBusy = activeCallConnected && lastPeerFrameAt.isValid() &&
+                                  lastPeerFrameAt.msecsTo(QDateTime::currentDateTimeUtc()) < directPeerTimeoutMs;
+            if (!isNew || peerBusy) {
+                if (isNew) {
+                    iax::Frame reject;
+                    reject.sourceCall = nextSourceCall();
+                    reject.destCall = frame.sourceCall;
+                    reject.timestamp = frame.timestamp;
+                    reject.outgoingSeq = 0;
+                    reject.incomingSeq = quint8(frame.outgoingSeq + 1);
+                    reject.type = iax::FrameType::Iax;
+                    reject.subclass = quint8(iax::IaxSubclass::Reject);
+                    reject.payload = iax::encodeInformationElementString(iax::InformationElement::Cause,
+                                                                         QStringLiteral("Busy")) +
+                                     iax::encodeInformationElement(iax::InformationElement::CauseCode,
+                                                                   QByteArray(1, char(17)));
+                    socket.writeDatagram(iax::encodeFullFrame(reject), sender, senderPort);
+                    stats.fullFramesTx++;
+                    emit debugMessage(QStringLiteral("IAX direct rejected NEW from %1:%2 while a call is active")
+                                          .arg(sender.toString()).arg(senderPort));
+                }
+                continue;
+            }
+            if (activeCallConnected) {
+                emit connectedChanged(false);
+            }
+            clearActiveCallState();
+            remoteAddress = sender;
+            remotePort = senderPort;
+        }
+
+        if (fromActivePeer || purpose == SessionPurpose::DirectServer) {
+            lastPeerFrameAt = QDateTime::currentDateTimeUtc();
+        }
+
+        if (purpose != SessionPurpose::DirectServer && !fromActivePeer) {
+            // Outbound calls and registrations only ever talk to the configured server.
+            stats.invalidIaxFrames++;
+            continue;
+        }
+
         const bool isAckFrame = frame.type == iax::FrameType::Iax &&
                                 frame.subclass == quint8(iax::IaxSubclass::Ack);
         if (isCallFrame(frame) && !isAckFrame) {
@@ -430,9 +506,6 @@ void IaxClientSession::readPendingDatagrams()
         }
 
         if (purpose == SessionPurpose::DirectServer) {
-            remoteAddress = sender;
-            remotePort = senderPort;
-
             if (frame.type == iax::FrameType::Iax &&
                 frame.subclass == quint8(iax::IaxSubclass::New)) {
                 const auto elements = iax::decodeInformationElements(frame.payload);
@@ -442,7 +515,9 @@ void IaxClientSession::readPendingDatagrams()
                 directPasswords.removeDuplicates();
                 if (username.isEmpty() || directPasswords.isEmpty()) {
                     sendReject(frame, QStringLiteral("Authentication failed"), 21);
-                    emit debugMessage(QStringLiteral("IAX direct rejected unknown user %1").arg(username));
+                    emit debugMessage(QStringLiteral("IAX direct rejected unknown or disabled user \"%1\" from %2:%3")
+                                          .arg(username, sender.toString()).arg(senderPort));
+                    releaseDirectPeer();
                     continue;
                 }
 
@@ -465,8 +540,12 @@ void IaxClientSession::readPendingDatagrams()
                 const QByteArray digest = elements.value(iax::InformationElement::Md5Result);
                 incomingSeq = quint8(frame.outgoingSeq + 1);
                 sendAck(frame);
+                if (activeCallConnected) {
+                    // Retransmitted AUTHREP for a call that is already up.
+                    continue;
+                }
                 bool authenticated = false;
-                for (const QString &candidate : directPasswords) {
+                for (const QString &candidate : directChallenge.isEmpty() ? QStringList() : directPasswords) {
                     const QByteArray expected = QCryptographicHash::hash(directChallenge + candidate.toUtf8(),
                                                                           QCryptographicHash::Md5).toHex();
                     if (digest.compare(expected, Qt::CaseInsensitive) == 0) {
@@ -474,14 +553,34 @@ void IaxClientSession::readPendingDatagrams()
                         break;
                     }
                 }
+                // A challenge is single use: clear it so a captured AUTHREP cannot be replayed.
+                directChallenge.clear();
                 if (!authenticated) {
                     sendReject(frame, QStringLiteral("Authentication failed"), 21);
-                    emit debugMessage(QStringLiteral("IAX direct authentication failed for %1").arg(username));
+                    emit debugMessage(QStringLiteral("IAX direct authentication failed for user \"%1\" from %2:%3")
+                                          .arg(username, sender.toString()).arg(senderPort));
+                    releaseDirectPeer();
                     continue;
                 }
 
                 acceptAuthenticatedDirectCall(frame);
                 continue;
+            }
+
+            if (!activeCallConnected) {
+                // Until AUTHREP succeeds the caller may only hang up or send keepalives.
+                // In particular a caller-sent ANSWER must not mark the call connected.
+                const bool allowedPreAuth =
+                    frame.type == iax::FrameType::Iax &&
+                    (frame.subclass == quint8(iax::IaxSubclass::Hangup) ||
+                     frame.subclass == quint8(iax::IaxSubclass::Ping) ||
+                     frame.subclass == quint8(iax::IaxSubclass::Poke) ||
+                     frame.subclass == quint8(iax::IaxSubclass::LagRq) ||
+                     frame.subclass == quint8(iax::IaxSubclass::LagRp));
+                if (!allowedPreAuth) {
+                    emit debugMessage(QStringLiteral("IAX direct ignored frame before authentication"));
+                    continue;
+                }
             }
         }
 
@@ -724,7 +823,7 @@ void IaxClientSession::readPendingDatagrams()
                 if (activeCallConnected) {
                     emit connectedChanged(false);
                 }
-                clearActiveCallState();
+                releaseDirectPeer();
                 emit debugMessage(QStringLiteral("IAX direct wfshare call hung up"));
                 return;
             }
@@ -732,6 +831,12 @@ void IaxClientSession::readPendingDatagrams()
             disconnectFromServer();
             return;
         } else if (frame.type == iax::FrameType::Text) {
+            if (!activeCallConnected) {
+                // Application data is only valid on an answered (and, for direct calls,
+                // authenticated) call.
+                emit debugMessage(QStringLiteral("IAX text frame ignored because no call is connected"));
+                continue;
+            }
             QByteArray decoded;
             if (decodeApplicationPayload(frame.payload, &decoded)) {
                 stats.textFramesRx++;
@@ -1129,6 +1234,26 @@ void IaxClientSession::clearActiveCallState()
     expectedIncomingSeq = 0;
     haveExpectedIncomingSeq = false;
     pendingFrames.clear();
+}
+
+bool IaxClientSession::isActivePeer(const QHostAddress &sender, quint16 senderPort) const
+{
+    if (remoteAddress.isNull() || senderPort != remotePort) {
+        return false;
+    }
+    return sender.isEqual(remoteAddress, QHostAddress::TolerantConversion);
+}
+
+void IaxClientSession::releaseDirectPeer()
+{
+    clearActiveCallState();
+    if (purpose == SessionPurpose::DirectServer) {
+        remoteAddress = QHostAddress();
+        lastPeerFrameAt = QDateTime();
+        directChallenge.clear();
+        directPasswords.clear();
+        username.clear();
+    }
 }
 
 bool IaxClientSession::isCallFrame(const iax::Frame &frame) const
