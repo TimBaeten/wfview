@@ -274,6 +274,7 @@ HEADERS  += \
     include/freqmemory.h \
     include/rigidentities.h \
     include/rtpaudio.h \
+    include/txcommandfilter.h \
     include/logcategories.h \
     include/mcphooks.h \
     include/rigserver.h \
