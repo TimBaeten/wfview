@@ -442,6 +442,7 @@ HEADERS  += \
     include/rigserver.h \
     include/rigstate.h \
     include/rtpaudio.h \
+    include/txcommandfilter.h \
     include/rxaudioprocessor.h \
     include/sidebandchooser.h \
     include/tciserver.h \

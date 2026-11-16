@@ -48,6 +48,7 @@ SOURCES += \
     $$PWD/tst_rigctld.cpp \
     $$PWD/tst_rigprotocols.cpp \
     $$PWD/tst_txaudiopacer.cpp \
+    $$PWD/tst_txcommandfilter.cpp \
     $$PWD/tst_yaesuvalues.cpp \
     $$PWD/../src/audio/txaudiopacer.cpp \
     $$PWD/../src/cluster.cpp \
@@ -80,5 +81,6 @@ HEADERS += \
     $$PWD/../include/rigctld.h \
     $$PWD/../include/cachingqueue.h \
     $$PWD/../include/txaudiopacer.h \
+    $$PWD/../include/txcommandfilter.h \
     $$PWD/../include/usbcontroller.h \
     $$PWD/../include/yaesuvalues.h
