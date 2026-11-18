@@ -48,6 +48,8 @@ private:
 	struct CLIENT {
 		bool connected = false;
         bool authenticated = false;
+        // Logged in as serverUserNoTx: CAT TX commands and TX audio are discarded.
+        bool noTx = false;
         QString user;
 		QString type;
 		QHostAddress ipAddress;

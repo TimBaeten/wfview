@@ -156,7 +156,8 @@ void rtpAudio::dataReceived()
     rtp_header in;
     memcpy(in.packet,d.mid(0,12).constData(),sizeof(rtp_header));
     //qInfo(logUdp()) << "Audio out: version:" << in.version << "type:" << in.payloadType << "len" << d.size() << "seq" << qFromBigEndian(in.seq) << "header" << sizeof(rtp_header) << "hex" << d.mid(0,12).toHex(' ');
-    if (in.payloadType == 96) {
+    // acceptRemoteAudio is false on the server for users without TX rights.
+    if (in.payloadType == 96 && acceptRemoteAudio) {
         // We have audio data
         audioPacket tempAudio;
         tempAudio.seq = qFromBigEndian(in.seq);

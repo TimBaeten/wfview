@@ -4,6 +4,7 @@
 #include "commhandler.h"
 #include "rigidentities.h"
 #include "logcategories.h"
+#include "txcommandfilter.h"
 #include <iostream>
 
 namespace {
@@ -885,7 +886,20 @@ void servermain::startWfShareStation()
             return;
         }
 
+        // Accounts set to "no TX" may listen and tune but not transmit.
+        bool noTx = false;
+        const QString caller = wfShareStation->directCallUsername();
+        for (const SERVERUSER &user : serverConfig.users) {
+            if (!caller.isEmpty() && user.username == caller) {
+                noTx = user.userType == serverUserNoTx;
+                break;
+            }
+        }
+
         if (frame.channel == RadioTransportChannel::AudioTx) {
+            if (noTx) {
+                return;
+            }
             audioPacket packet;
             if (!audioPacketCodec::decode(frame.payload, &packet)) {
                 qWarning(logSystem()) << "wfshare station received invalid TX audio packet";
@@ -932,8 +946,22 @@ void servermain::startWfShareStation()
             return;
         }
 
+        QByteArray civData = frame.payload;
+        if (noTx) {
+            int removed = 0;
+            civData = civData.contains(QByteArray("\xFE\xFE", 2))
+                          ? txCommandFilter::stripIcomTxCommands(civData, &removed)
+                          : txCommandFilter::stripCatTxCommands(civData, true, &removed);
+            if (removed > 0) {
+                qInfo(logSystem()) << "wfshare blocked" << removed << "transmit or power-off command(s) from no-TX user" << caller;
+            }
+            if (civData.isEmpty()) {
+                return;
+            }
+        }
+
         RIGCONFIG *radio = serverConfig.rigs.first();
-        QMetaObject::invokeMethod(radio->rig, [radio, data = frame.payload]() {
+        QMetaObject::invokeMethod(radio->rig, [radio, data = civData]() {
             radio->rig->dataFromServer(data);
         }, Qt::QueuedConnection);
     });

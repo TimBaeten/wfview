@@ -1,6 +1,7 @@
 // Copyright 2017-2025 Elliott H. Liggett W6EL and Phil E. Taylor M0VSE
 
 #include "kenwoodserver.h"
+#include "txcommandfilter.h"
 #include "logcategories.h"
 
 kenwoodServer::kenwoodServer(SERVERCONFIG* config, rigServer* parent) :
@@ -552,6 +553,8 @@ void kenwoodServer::readyRead(QTcpSocket* socket)
 
                             outAudio.isinput = false;
                             radio->rtp = new rtpAudio(c->ipAddress.toString(),config->audioPort,radio->txAudioSetup, radio->rxAudioSetup);
+                            // Users without TX rights may listen but must not feed transmit audio.
+                            radio->rtp->setAcceptRemoteAudio(c->tx);
                             radio->rtpThread = new QThread(this);
                             radio->rtpThread->setObjectName("RTP()");
                             radio->rtp->moveToThread(radio->rtpThread);
@@ -579,6 +582,11 @@ void kenwoodServer::readyRead(QTcpSocket* socket)
             } else {
                 // I think all other commands need to be forwarded to the radio?
                 // We have removed the semicolon, so add it back.
+                if (!c->tx && txCommandFilter::isCatTxCommandText(d, true)) {
+                    qInfo(logRigServer()) << c->ipAddress.toString() << ": Blocked transmit command" << d
+                                          << "from no-TX user" << c->user;
+                    continue;
+                }
                 if (!translateNetworkCommandForRig(c, d)) {
                     continue;
                 }

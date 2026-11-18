@@ -1,6 +1,7 @@
 // Copyright 2017-2025 Elliott H. Liggett W6EL and Phil E. Taylor M0VSE
 
 #include "icomserver.h"
+#include "txcommandfilter.h"
 #include "logcategories.h"
 
 #define STALE_CONNECTION 15
@@ -355,7 +356,10 @@ void icomServer::controlReceived()
             audioSetup setup;
             setup.resampleQuality = config->resampleQuality;
             foreach (RIGCONFIG* radio, config->rigs) {
-                if ((!memcmp(radio->guid, current->guid, GUIDLEN) || config->rigs.size()==1) && radio->txaudio == nullptr && !config->lan)
+                // No-TX users never get the rig's single TX audio slot, so they cannot
+                // keep a user with TX rights from transmitting audio.
+                if ((!memcmp(radio->guid, current->guid, GUIDLEN) || config->rigs.size()==1) && radio->txaudio == nullptr && !config->lan
+                    && current->user.userType != serverUserNoTx)
                 {
                     radio->txAudioSetup.codec = current->txCodec;
                     radio->txAudioSetup.sampleRate=current->txSampleRate;
@@ -511,6 +515,8 @@ void icomServer::civReceived()
                     {
                         current->controlClient = client;
                         client->civClient = current;
+                        // Carry the logged-in account over so its permissions apply here too.
+                        current->user = client->user;
                         memcpy(current->guid, client->guid, GUIDLEN);
                     }
                 }
@@ -613,18 +619,31 @@ void icomServer::civReceived()
                             qDebug(logRigServer()) << current->ipAddress.toString() << ": Detected invalid remote CI-V:" << QString("0x%1").arg((quint8)r[lastFE+2],0,16);
 			            }
 
+                        QByteArray civData = r.mid(0x15);
+                        if (current->user.userType == serverUserNoTx) {
+                            int removed = 0;
+                            civData = txCommandFilter::stripIcomTxCommands(civData, &removed);
+                            if (removed > 0) {
+                                qInfo(logRigServer()) << current->ipAddress.toString() << ": Blocked" << removed
+                                                      << "transmit or power-off command(s) from no-TX user" << current->user.username;
+                            }
+                        }
+
                         foreach (RIGCONFIG* radio, config->rigs) {
+                            if (civData.isEmpty()) {
+                                break;
+                            }
                             if (!memcmp(radio->guid, current->guid, sizeof(radio->guid)) || config->rigs.size()==1)
                             {
                                 // Only send to the rig that it belongs to!
                                 //qDebug(logRigServer()) << "Sending data" << r.mid(0x15);
 #if (QT_VERSION >= QT_VERSION_CHECK(5,10,0))
                                 QMetaObject::invokeMethod(radio->rig, [=]() {
-                                    radio->rig->dataFromServer(r.mid(0x15));;
+                                    radio->rig->dataFromServer(civData);
                                 }, Qt::DirectConnection);
 #else
                                 #warning "QT 5.9 is not fully supported, multiple rigs will NOT work!"
-                                emit haveDataFromServer(r.mid(0x15));
+                                emit haveDataFromServer(civData);
 #endif
 
                             }
@@ -680,6 +699,7 @@ void icomServer::audioReceived()
                     {
                         current->controlClient = client;
                         client->audioClient = current;
+                        current->user = client->user;
                         memcpy(current->guid, client->guid, GUIDLEN);
                     }
                 }
@@ -786,7 +806,7 @@ void icomServer::audioReceived()
                         current->lastLateDropLog.restart();
                     }
                 }
-                else if (hasTxAudio == current->ipAddress)
+                else if (hasTxAudio == current->ipAddress && current->user.userType != serverUserNoTx)
                 {
                     // 0xac is the smallest possible audio packet.
                     audioPacket tempAudio;
@@ -1294,7 +1314,7 @@ void icomServer::sendCapabilities(CLIENT* c)
             }
         }
 
-        if (rig->txaudio == nullptr) {
+        if (rig->txaudio == nullptr && c->user.userType != serverUserNoTx) {
             r.txsample = 0x8b01; // all tx sample frequencies supported
             r.enablea = 0x01; // 0x01 enables TX 24K mode?
             qInfo(logRigServer()) << c->ipAddress.toString() << "(" << c->type << "): Client will have TX audio";
