@@ -153,6 +153,14 @@ void rtpAudio::dataReceived()
     quint16 port;
     QByteArray d(udp->pendingDatagramSize(),0x0);
     udp->readDatagram(d.data(), d.size(), &sender, &port);
+    if (d.size() < int(sizeof(rtp_header))) {
+        return; // too short to hold an RTP header
+    }
+    // Only the configured peer may send us audio; anything else could be injected
+    // straight into the transmit path.
+    if (!ip.isNull() && !sender.isEqual(ip, QHostAddress::TolerantConversion)) {
+        return;
+    }
     rtp_header in;
     memcpy(in.packet,d.mid(0,12).constData(),sizeof(rtp_header));
     //qInfo(logUdp()) << "Audio out: version:" << in.version << "type:" << in.payloadType << "len" << d.size() << "seq" << qFromBigEndian(in.seq) << "header" << sizeof(rtp_header) << "hex" << d.mid(0,12).toHex(' ');
