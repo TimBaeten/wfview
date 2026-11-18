@@ -1,5 +1,6 @@
 #include "servermain.h"
 
+#include <QRandomGenerator>
 #include "audiopacketcodec.h"
 #include "commhandler.h"
 #include "rigidentities.h"
@@ -1108,8 +1109,20 @@ void servermain::loadSettings()
         settings->beginWriteArray("Users");
         settings->setArrayIndex(0);
         settings->setValue("Username", "user");
+        // Never ship a well-known admin password with the server enabled. Generate one,
+        // show it once, and let the operator change it with the wizard or settings file.
+        // Kept to 12 characters: Icom network logins carry at most 16.
+        static const char alphabet[] = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        QString initialPassword;
+        for (int i = 0; i < 12; i++) {
+            initialPassword.append(QChar(alphabet[QRandomGenerator::system()->bounded(int(sizeof(alphabet) - 1))]));
+        }
+        std::cout << "wfserver created an initial admin account." << std::endl
+                  << "  Username: user" << std::endl
+                  << "  Password: " << initialPassword.toStdString() << std::endl
+                  << "Write this down now; it will not be shown again." << std::endl;
         QByteArray pass;
-        passcode("password", pass);
+        passcode(initialPassword, pass);
         settings->setValue("Password", QString(pass));
         settings->setValue("UserType", 0);
 
