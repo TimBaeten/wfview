@@ -856,8 +856,13 @@ void servermain::startWfShareStation()
     connect(wfShareTxFlushTimer, &QTimer::timeout, this, &servermain::flushWfShareTxBuffer);
 
     connect(wfShareStation, &IaxClientSession::debugMessage, this, [](const QString &message) {
-        if (message.contains(QStringLiteral("incoming wfshare call accepted")) ||
-            message.contains(QStringLiteral("direct listener bound"))) {
+        if (message.contains(QStringLiteral("authentication failed")) ||
+            message.contains(QStringLiteral("rejected unknown or disabled user"))) {
+            // Failed logins must be visible without debug logging.
+            qWarning(logSystem()).noquote() << QStringLiteral("wfshare station: %1").arg(message);
+        } else if (message.contains(QStringLiteral("incoming wfshare call accepted")) ||
+                   message.contains(QStringLiteral("direct listener bound")) ||
+                   message.contains(QStringLiteral("while a call is active"))) {
             qInfo(logSystem()).noquote() << QStringLiteral("wfshare station: %1").arg(message);
         } else {
             qDebug(logSystem()).noquote() << QStringLiteral("wfshare station: %1").arg(message);
@@ -984,7 +989,8 @@ void servermain::startWfShareStation()
             << QStringLiteral("wfshare direct: listening on UDP %1").arg(directPort);
         wfShareStation->listenForDirectCalls(directPort, [this](const QString &username) -> QStringList {
             for (const SERVERUSER &user : serverConfig.users) {
-                if (user.username == username && !user.password.trimmed().isEmpty()) {
+                if (user.username == username && !user.password.trimmed().isEmpty() &&
+                    user.userType != serverUserDisabled) {
                     return { user.password, decodedServerPassword(user.password) };
                 }
             }
