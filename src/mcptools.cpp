@@ -388,6 +388,13 @@ bool Mcp::isWritableOption(const QString &key, QString *reason)
             *reason = QStringLiteral("%1 holds a password, which MCP never changes.").arg(key);
         return false;
     }
+    // Widening this would expose the unauthenticated rigctld and TCI servers to the network.
+    if (key == QStringLiteral("LAN.ControlListenAddress"))
+    {
+        if (reason)
+            *reason = QStringLiteral("%1 controls network exposure and cannot be changed through MCP.").arg(key);
+        return false;
+    }
     if (!writableGroups.contains(key.section(QLatin1Char('.'), 0, 0)))
     {
         if (reason)

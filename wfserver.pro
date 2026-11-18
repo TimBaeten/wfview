@@ -272,6 +272,7 @@ HEADERS  += \
     include/iaxclientsession.h \
     include/iaxradiotransport.h \
     include/freqmemory.h \
+    include/listenaddress.h \
     include/rigidentities.h \
     include/rtpaudio.h \
     include/logcategories.h \

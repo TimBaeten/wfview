@@ -1358,6 +1358,7 @@ void SettingsController::load()
     if (prefs.tciPort == 0)
         prefs.tciPort = defPrefs.tciPort;
     prefs.tciDataMode = quint8(qBound(1, settings->value("TCIDataMode", defPrefs.tciDataMode).toInt(), 3));
+    prefs.controlListenAddress = settings->value("ControlListenAddress", defPrefs.controlListenAddress).toString();
 
     prefs.waterfallFormat = settings->value("WaterfallFormat", defPrefs.waterfallFormat).toInt();
 
@@ -2047,6 +2048,7 @@ void SettingsController::save()
     settings->setValue("EnableTCI", prefs.enableTCI);
     settings->setValue("TCIServerPort", prefs.tciPort);
     settings->setValue("TCIDataMode", prefs.tciDataMode);
+    settings->setValue("ControlListenAddress", prefs.controlListenAddress);
     settings->setValue("IPAddress", udpPrefs.ipAddress);
     settings->setValue("ControlLANPort", udpPrefs.controlLANPort);
     settings->setValue("SerialLANPort", udpPrefs.serialLANPort);
@@ -3701,6 +3703,8 @@ void SettingsController::buildBindings()
 
     WF_U8("LAN.TCIDataMode", prefs.tciDataMode,
           [this](){ emit lanChanged(prefLanItems(prefLanItem::l_tciDataMode)); });
+    WF_STR("LAN.ControlListenAddress", prefs.controlListenAddress,
+           [this](){ emit lanChanged(prefLanItems(prefLanItem::l_controlListenAddress)); });
 
     WF_U8("LAN.WaterfallFormat", prefs.waterfallFormat,
           [this](){ emit lanChanged(prefLanItems(prefLanItem::l_waterfallFormat)); });

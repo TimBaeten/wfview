@@ -4,6 +4,7 @@
 
 #include "logcategories.h"
 #include "mcphooks.h"
+#include "listenaddress.h"
 
 #include <QtGlobal>
 
@@ -107,12 +108,26 @@ tciServer::tciServer(QObject *parent) :
 
 }
 
+void tciServer::setListenAddress(const QString& address)
+{
+    listenAddressSetting = address.trimmed();
+}
+
 void tciServer::init(quint16 port) {
 
     server = new QWebSocketServer(QStringLiteral("TCI Server"), QWebSocketServer::NonSecureMode, this);
 
-    if (server->listen(QHostAddress::Any,port)) {
-        qInfo() << "tciServer() listening on" << port;
+    // TCI has no authentication and can key the transmitter, so only listen on this
+    // computer unless the user explicitly configured another address
+    // (ControlListenAddress, e.g. 0.0.0.0 for all interfaces).
+    bool validAddress = true;
+    const QHostAddress bindAddress = listenAddress::fromSetting(listenAddressSetting, &validAddress);
+    if (!validAddress) {
+        qWarning(logTCIServer()) << "Invalid listen address" << listenAddressSetting << "- using 127.0.0.1";
+    }
+
+    if (server->listen(bindAddress,port)) {
+        qInfo() << "tciServer() listening on" << bindAddress.toString() << port;
         connect (server, &QWebSocketServer::newConnection, this, &tciServer::onNewConnection);
         connect (server, &QWebSocketServer::closed, this, &tciServer::socketDisconnected);
     }
@@ -236,6 +251,22 @@ void tciServer::onNewConnection()
 {
     
     QWebSocket *pSocket = server->nextPendingConnection();
+
+    // Native TCI clients send no Origin header. A browser always does, so reject any
+    // web page that is not itself served from this computer: otherwise a site the
+    // operator visits could open ws://127.0.0.1:40001 and key the transmitter.
+    const QString origin = pSocket->origin();
+    if (!origin.isEmpty()) {
+        const QString host = QUrl(origin).host();
+        const bool localOrigin = host.compare(QStringLiteral("localhost"), Qt::CaseInsensitive) == 0 ||
+                                 QHostAddress(host).isLoopback();
+        if (!localOrigin) {
+            qWarning(logTCIServer()) << "Rejecting TCI connection from web origin" << origin;
+            pSocket->abort();
+            pSocket->deleteLater();
+            return;
+        }
+    }
 
     if (rigCaps == nullptr)
     {

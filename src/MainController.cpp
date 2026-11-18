@@ -3738,7 +3738,8 @@ void MainController::lanChanged(SettingsController::prefLanItems items)
         }
     }
 
-    if (items.testFlag(prefLanItem::l_tciPort) || items.testFlag(prefLanItem::l_enableTCI)) {
+    if (items.testFlag(prefLanItem::l_tciPort) || items.testFlag(prefLanItem::l_enableTCI)
+        || items.testFlag(prefLanItem::l_controlListenAddress)) {
         stopTciServer();
         setupTciServer();
     }
@@ -3747,7 +3748,8 @@ void MainController::lanChanged(SettingsController::prefLanItems items)
         QMetaObject::invokeMethod(tci, "setDataModeLevel", Qt::QueuedConnection, Q_ARG(quint8, prefs->tciDataMode));
     }
 
-    if (items.testFlag(prefLanItem::l_enableRigCtlD) || items.testFlag(prefLanItem::l_rigCtlPort)) {
+    if (items.testFlag(prefLanItem::l_enableRigCtlD) || items.testFlag(prefLanItem::l_rigCtlPort)
+        || items.testFlag(prefLanItem::l_controlListenAddress)) {
         stopRigCtlServer();
         setupRigCtlServer();
     }
@@ -3827,6 +3829,7 @@ void MainController::setupTciServer()
     }
 
     tci = new tciServer();
+    tci->setListenAddress(prefs->controlListenAddress);
     tciThread = new QThread(this);
     tciThread->setObjectName("TCIServer()");
     tci->moveToThread(tciThread);
@@ -4302,7 +4305,7 @@ void MainController::setupRigCtlServer()
     rigCtl = new rigCtlD(this);
     rigCtl->setIntegerFreqs(prefs->rigCtlIntegerFreqs);
     connect(rigCtl, &rigCtlD::setPTT, this, &MainController::handleRigCtlTransmitRequested);
-    if (rigCtl->startServer(prefs->rigCtlPort) < 0) {
+    if (rigCtl->startServer(prefs->rigCtlPort, prefs->controlListenAddress) < 0) {
         rigCtl->deleteLater();
         rigCtl = nullptr;
     }
@@ -7338,6 +7341,7 @@ void MainController::loadSettings(QString settingsFile)
 
     prefs->tcpPort = settings->value("TCPServerPort", defprefs->tcpPort).toInt();
     prefs->tciPort = settings->value("TCIServerPort", defprefs->tciPort).toInt();
+    prefs->controlListenAddress = settings->value("ControlListenAddress", defprefs->controlListenAddress).toString();
 
     prefs->waterfallFormat = settings->value("WaterfallFormat", defprefs->waterfallFormat).toInt();
 
@@ -7377,6 +7381,7 @@ void MainController::loadSettings(QString settingsFile)
     if (prefs->tciPort > 0 && tci == nullptr) {
 
         tci = new tciServer();
+        tci->setListenAddress(prefs->controlListenAddress);
 
         tciThread = new QThread(this);
         tciThread->setObjectName("TCIServer()");

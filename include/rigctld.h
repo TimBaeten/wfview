@@ -115,7 +115,8 @@ public:
     explicit rigCtlD(QObject *parent=nullptr);
     virtual ~rigCtlD();
 
-    int startServer(qint16 port);
+    // address: see listenaddress.h. Empty means 127.0.0.1 (this computer only).
+    int startServer(qint16 port, const QString& address = QString());
     void stopServer();
     void setIntegerFreqs(bool enabled) { integerFreqs = enabled; }
     bool getIntegerFreqs() const { return integerFreqs; }
@@ -186,6 +187,7 @@ protected:
     // True while a \pause runs: input is buffered but not run until it ends.
     bool paused = false;
     void processCommands();
+    bool haltRequested = false;
 
 private:
     cachingQueue* queue;
