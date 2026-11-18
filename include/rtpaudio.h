@@ -28,6 +28,9 @@ public:
                       bool localInputEnabled = true, QObject *parent = nullptr);
     ~rtpAudio();
 
+    // Call before the object is moved to its thread.
+    void setAcceptRemoteAudio(bool accept) { acceptRemoteAudio = accept; }
+
 signals:
     void haveAudioData(audioPacket data);
 
@@ -75,6 +78,8 @@ private:
     bool enableOut = true;
     bool localInputEnabled = true;
     bool didShutdown = false;
+    // When false, audio arriving from the peer is discarded (server side: no-TX users).
+    bool acceptRemoteAudio = true;
 
     QMutex audioMutex;
 

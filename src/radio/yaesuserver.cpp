@@ -1,6 +1,7 @@
 // Copyright 2017-2025 Elliott H. Liggett W6EL and Phil E. Taylor M0VSE
 
 #include "yaesuserver.h"
+#include "txcommandfilter.h"
 
 #include <QRandomGenerator>
 #include <cstddef>
@@ -341,6 +342,9 @@ void yaesuServer::processControl(const PendingDatagram& datagram)
             client->connected = true;
             client->authenticated = true;
             client->user = username;
+            if (const SERVERUSER* account = findLoginUser(username)) {
+                client->noTx = account->userType == serverUserNoTx;
+            }
             client->ipAddress = datagram.address;
             client->port = datagram.port;
             client->timeConnected = QDateTime::currentDateTime();
@@ -505,8 +509,19 @@ void yaesuServer::processCat(const PendingDatagram& datagram)
                 client->catPort = datagram.port;
                 const qsizetype dataLen = decoded.size() - qsizetype(sizeof(frame->hdr)) - qsizetype(sizeof(frame->session)) -
                                           qsizetype(sizeof(frame->data.packet_id)) - qsizetype(sizeof(frame->data.reserved));
+                QByteArray catData;
                 if (dataLen > 0) {
-                    const QByteArray catData(reinterpret_cast<const char*>(frame->data.data), dataLen);
+                    catData = QByteArray(reinterpret_cast<const char*>(frame->data.data), dataLen);
+                    if (client->noTx) {
+                        int removed = 0;
+                        catData = txCommandFilter::stripCatTxCommands(catData, false, &removed);
+                        if (removed > 0) {
+                            qInfo(logRigServer()) << client->ipAddress.toString() << ": Blocked" << removed
+                                                  << "transmit or power-off command(s) from no-TX user" << client->user;
+                        }
+                    }
+                }
+                if (!catData.isEmpty()) {
                     foreach (RIGCONFIG* radio, config->rigs) {
                         if (radio->rig == nullptr) {
                             continue;
@@ -601,7 +616,9 @@ void yaesuServer::processAudio(const PendingDatagram& datagram)
                         packet.sampleRate = client->audioSampleRate;
                         packet.channels = client->audioChannels;
                         packet.codec = client->audioCodec;
-                        emit haveAudioData(packet);
+                        if (!client->noTx) {
+                            emit haveAudioData(packet);
+                        }
                     }
                 }
             }
