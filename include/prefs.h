@@ -197,6 +197,7 @@ enum prefLanItem {
     l_rigCtlIntegerFreqs = 1 << 6,
     l_enableTCI = 1 << 7,
     l_tciDataMode = 1 << 8,
+    l_controlListenAddress = 1 << 9,
     l_all = ~0
 };
 
@@ -414,6 +415,9 @@ struct preferences {
     quint16 tciPort=40001; // ExpertSDR's default TCI port
     // DATA level (1-3) TCI DIGU / DIGL selects on a radio with a DATA toggle.
     quint8 tciDataMode = 1;
+    // rigctld and TCI have no authentication. Default to this computer only; set
+    // ControlListenAddress to 0.0.0.0 to allow other machines (see listenaddress.h).
+    QString controlListenAddress = QStringLiteral("127.0.0.1");
     quint8 waterfallFormat;
 
     // Experimental wfshare remote transport:

@@ -440,6 +440,7 @@ HEADERS  += \
     include/rigctld.h \
     include/rigidentities.h \
     include/rigserver.h \
+    include/listenaddress.h \
     include/rigstate.h \
     include/rtpaudio.h \
     include/rxaudioprocessor.h \

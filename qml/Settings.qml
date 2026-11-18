@@ -3232,6 +3232,28 @@ ApplicationWindow {
 
                         RowLayout {
                             spacing: 8
+                            Label {
+                                text: qsTr("RigCtld / TCI Listen Address")
+                                HoverHandler { id: controlListenLabelHover }
+                                ToolTip.visible: controlListenLabelHover.hovered
+                                ToolTip.text: controlListenAddressTxt.ToolTip.text
+                            }
+                            TextField {
+                                id: controlListenAddressTxt
+                                text: controller ? String(controller.options["LAN.ControlListenAddress"]) : ""
+                                placeholderText: "127.0.0.1"
+                                Layout.preferredWidth: 140
+                                onEditingFinished: if (controller) controller.setOption("LAN.ControlListenAddress", text.trim())
+                                ToolTip.visible: hovered
+                                ToolTip.text: qsTr("RigCtld and TCI have no password and can key the transmitter.\n127.0.0.1 (default): only programs on this computer can connect.\n0.0.0.0: programs on other computers can connect too. Only use this on a network you trust.\nTo run a logger on another computer, consider connecting a second wfview to this one's Radio Server instead.")
+                                Accessible.name: "RigCtld and TCI listen address"
+                            }
+                            Label { text: qsTr("127.0.0.1 = this computer only, 0.0.0.0 = all networks (no password)") }
+                            Item { Layout.fillWidth: true }
+                        }
+
+                        RowLayout {
+                            spacing: 8
                             Label { text: qsTr("Waterfall Format") }
                             ComboBox {
                                 id: waterfallFormatCombo

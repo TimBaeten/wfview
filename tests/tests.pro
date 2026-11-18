@@ -77,6 +77,7 @@ HEADERS += \
     $$PWD/../include/radiotransport.h \
     $$PWD/../include/radiotransportframe.h \
     $$PWD/../include/rigctlcompat.h \
+    $$PWD/../include/listenaddress.h \
     $$PWD/../include/rigctld.h \
     $$PWD/../include/cachingqueue.h \
     $$PWD/../include/txaudiopacer.h \

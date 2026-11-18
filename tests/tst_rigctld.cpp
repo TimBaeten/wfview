@@ -1,5 +1,6 @@
 #include "cachingqueue.h"
 #include "rigctld.h"
+#include "listenaddress.h"
 
 #include <QElapsedTimer>
 #include <QTcpSocket>
@@ -21,6 +22,10 @@ private slots:
     void queuesStopMorse();
     void pauseDoesNotBlockEventLoop();
     void closesClientThatNeverSendsNewline();
+    void listensOnLoopbackByDefault();
+    void listenAddressSetting_data();
+    void listenAddressSetting();
+    void haltOnlyClosesThatSession();
 
 private:
     QByteArray sendRigctlLine(const QByteArray& line);
@@ -201,6 +206,55 @@ void RigCtlDTest::closesClientThatNeverSendsNewline()
         QCoreApplication::processEvents(QEventLoop::AllEvents, 20);
     }
     QCOMPARE(socket.state(), QAbstractSocket::UnconnectedState);
+}
+
+void RigCtlDTest::listensOnLoopbackByDefault()
+{
+    // rigctld has no authentication, so it must not be reachable from the network
+    // unless the user sets ControlListenAddress.
+    QCOMPARE(server.serverAddress(), QHostAddress(QHostAddress::LocalHost));
+}
+
+void RigCtlDTest::listenAddressSetting_data()
+{
+    QTest::addColumn<QString>("setting");
+    QTest::addColumn<QString>("expected"); // QHostAddress::toString() of the result
+    QTest::addColumn<bool>("valid");
+
+    const QString localHost = QHostAddress(QHostAddress::LocalHost).toString();
+    const QString any = QHostAddress(QHostAddress::Any).toString();
+    QTest::newRow("empty") << QString() << localHost << true;
+    QTest::newRow("loopback") << QStringLiteral("127.0.0.1") << localHost << true;
+    QTest::newRow("all ipv4") << QStringLiteral("0.0.0.0") << any << true;
+    QTest::newRow("any") << QStringLiteral(" Any ") << any << true;
+    QTest::newRow("one interface") << QStringLiteral("192.168.1.10") << QStringLiteral("192.168.1.10") << true;
+    QTest::newRow("invalid") << QStringLiteral("not-an-ip") << localHost << false;
+}
+
+void RigCtlDTest::listenAddressSetting()
+{
+    QFETCH(QString, setting);
+    QFETCH(QString, expected);
+    QFETCH(bool, valid);
+
+    bool parsedValid = !valid;
+    const QHostAddress result = listenAddress::fromSetting(setting, &parsedValid);
+    QCOMPARE(result.toString(), expected);
+    QCOMPARE(parsedValid, valid);
+    if (setting.trimmed() == QStringLiteral("0.0.0.0") || setting.trimmed().compare(QStringLiteral("any"), Qt::CaseInsensitive) == 0) {
+        QVERIFY(result == QHostAddress(QHostAddress::Any));
+    }
+}
+
+void RigCtlDTest::haltOnlyClosesThatSession()
+{
+    const QByteArray response = sendRigctlLine("\\halt");
+    QVERIFY2(response.contains("RPRT 0"), response.constData());
+    QVERIFY(server.isListening());
+
+    // Other programs sharing wfview's rigctld keep working.
+    const QByteArray next = sendRigctlLine("\\stop_morse");
+    QVERIFY2(next.contains("RPRT 0"), next.constData());
 }
 
 int runRigCtlDTests(int argc, char **argv)

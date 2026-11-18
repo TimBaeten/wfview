@@ -1,6 +1,7 @@
 #include "rigctld.h"
 #include "logcategories.h"
 #include "rigctlcompat.h"
+#include "listenaddress.h"
 
 #include <QDateTime>
 #include <QTimer>
@@ -337,15 +338,23 @@ rigCtlD::~rigCtlD()
 }
 
 
-int rigCtlD::startServer(qint16 port)
+int rigCtlD::startServer(qint16 port, const QString& address)
 {
-    if (!this->listen(QHostAddress::Any, port)) {
-        qCritical(logRigCtlD()) << "could not start on port" << port << errorString();
+    // rigctld has no authentication and can key and power off the radio, so only listen
+    // on this computer unless the user configured another address (ControlListenAddress).
+    bool validAddress = true;
+    const QHostAddress bindAddress = listenAddress::fromSetting(address, &validAddress);
+    if (!validAddress) {
+        qWarning(logRigCtlD()) << "Invalid listen address" << address << "- using 127.0.0.1";
+    }
+
+    if (!this->listen(bindAddress, port)) {
+        qCritical(logRigCtlD()) << "could not start on" << bindAddress.toString() << "port" << port << errorString();
         return -1;
     }
     else
     {
-        qDebug(logRigCtlD()) << "started on port" << port;
+        qInfo(logRigCtlD()) << "listening on" << bindAddress.toString() << "port" << port;
     }
 
     return 0;
@@ -711,9 +720,12 @@ void rigCtlClient::processCommands()
                 }
                 else if (commands_list[i].sstr == 0xf1)
                 {
-                    parent->stopServer();
+                    // In Hamlib, \halt stops the rigctld daemon. Here rigctld is part of
+                    // wfview and shared by other programs, so only end this session.
+                    qInfo(logRigCtlD()) << "session" << sessionId << "sent \\halt, closing this connection";
                     ret = RIG_OK;
                     setCommand = true;
+                    haltRequested = true;
                     break;
                 }
                 else if (commands_list[i].sstr == 0xa0)
@@ -916,6 +928,10 @@ void rigCtlClient::processCommands()
 
     if (!out.isEmpty())
         sendData(out);
+
+    if (haltRequested) {
+        closeSocket(); // close() writes the pending reply before disconnecting
+    }
 }
 
 void rigCtlClient::socketDisconnected()

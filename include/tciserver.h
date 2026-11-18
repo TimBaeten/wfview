@@ -91,6 +91,9 @@ class tciServer : public QObject
 public:
     explicit tciServer(QObject *parent = nullptr);
     ~tciServer();
+    // Address to bind on init(), see listenaddress.h. Empty means 127.0.0.1; "any" or
+    // "0.0.0.0" listens on all interfaces. Call before init().
+    void setListenAddress(const QString& address);
 
 signals:
     void closed();
@@ -147,6 +150,7 @@ private:
     QElapsedTimer chronoClock;
     quint64 chronosSent = 0;
     quint64 chronoResyncs = 0;
+    QString listenAddressSetting;
     QMap<QWebSocket *, connStatus> clients;
     cachingQueue *queue;
     QByteArray rxAudioData;
