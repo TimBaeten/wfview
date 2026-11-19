@@ -841,6 +841,9 @@ private:
 
     int cmdInterval_ms = 100;
     qint64 m_rxPollInterval_ms = 0; // queue interval while receiving; 0 when not connected
+    // Power Off stops polling (the radio does not answer in standby); Power On restarts
+    // it at m_rxPollInterval_ms once the radio has had time to start.
+    bool m_pollingPausedForPowerOff = false;
     int cmdStartupInterval_ms = 250;
     int wfShareCmdInterval_ms = 25;
 

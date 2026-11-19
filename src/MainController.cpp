@@ -1937,7 +1937,7 @@ funcs MainController::meterCommandForType(meter_t meterType) const
 void MainController::applyTransmitPolling(bool transmitting)
 {
     // Only while connected: m_rxPollInterval_ms is 0 once the queue is stopped.
-    if (queue == nullptr || rigCaps == nullptr || m_rxPollInterval_ms <= 0)
+    if (queue == nullptr || rigCaps == nullptr || m_rxPollInterval_ms <= 0 || m_pollingPausedForPowerOff)
         return;
     const bool network = prefs && (prefs->enableLAN || prefs->wfShareEnabled);
     const qint64 wanted = transmitPollInterval(m_rxPollInterval_ms, transmitting, network,
@@ -2234,11 +2234,28 @@ void MainController::buildUiSpecs()
 void MainController::powerOn()
 {
     emit sendPowerOn();
+
+    if (!m_pollingPausedForPowerOff)
+        return;
+
+    // Give the radio time to start before polling it again, then refresh the UI state.
+    QTimer::singleShot(5000, this, [this]() {
+        if (!m_pollingPausedForPowerOff || !rigCaps || connStatus != connectionStatus_t::connConnected)
+            return;
+        m_pollingPausedForPowerOff = false;
+        queue->interval(m_rxPollInterval_ms > 0 ? m_rxPollInterval_ms : cmdInterval_ms);
+        getInitialRigState();
+    });
 }
 
 void MainController::powerOff()
 {
+    // Stop polling: a radio in standby does not answer, so every poll would only time out.
+    // Clear what is queued so nothing stale is sent when the radio comes back.
+    m_pollingPausedForPowerOff = true;
+    queue->clear();
     emit sendPowerOff();
+    queue->interval(-1);
 }
 
 void MainController::toggleTransmit()
@@ -5692,6 +5709,9 @@ void MainController::receiveRigCaps(rigCapabilities* caps)
     detached.clear();
     currentReceiver = 0;
     emit currentReceiverChanged();
+
+    // A new connection starts polling afresh, whatever happened before.
+    m_pollingPausedForPowerOff = false;
 
     if (rigCaps) {
         if(prefs->polling_ms != 0)
